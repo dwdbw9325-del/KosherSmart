@@ -1,0 +1,284 @@
+name: Build KosherSmart APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Generate Project
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          f = {}
+          f["settings.gradle.kts"] = 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "KosherSmart"\ninclude(":app")\n'
+          f["build.gradle.kts"] = 'plugins { id("com.android.application") version "8.5.2" apply false; id("org.jetbrains.kotlin.android") version "1.9.24" apply false }\n'
+          f["gradle.properties"] = "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\nandroid.nonTransitiveRClass=true\n"
+          f["app/build.gradle.kts"] = '''plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+          android {
+              namespace = "com.kosherguard.app"
+              compileSdk = 34
+              defaultConfig { applicationId = "com.kosherguard.app"; minSdk = 26; targetSdk = 34; versionCode = 1; versionName = "1.0" }
+              buildTypes { release { isMinifyEnabled = false } }
+              compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+              implementation("androidx.recyclerview:recyclerview:1.3.2")
+          }'''
+          f["app/src/main/AndroidManifest.xml"] = '''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+              <application android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:supportsRtl="true" android:theme="@style/Theme.KosherGuard">
+                  <activity android:name=".KosherLauncherActivity" android:exported="true" android:launchMode="singleTask" android:clearTaskOnLaunch="true" android:stateNotNeeded="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.HOME" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <activity android:name=".SetupActivity" android:exported="false" />
+                  <receiver android:name=".KosherDeviceAdminReceiver" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+                      <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin_policies" />
+                      <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /><action android:name="android.app.action.DEVICE_ADMIN_DISABLE_REQUESTED" /></intent-filter>
+                  </receiver>
+                  <service android:name=".KosherAccessibilityService" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+                      <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service_config" />
+                  </service>
+                  <service android:name=".KosherVpnService" android:exported="true" android:foregroundServiceType="specialUse" android:permission="android.permission.BIND_VPN_SERVICE">
+                      <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
+                      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Local internet firewall" />
+                  </service>
+                  <receiver android:name=".BootReceiver" android:exported="true">
+                      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+                  </receiver>
+              </application>
+          </manifest>'''
+          f["app/src/main/res/values/strings.xml"] = '<resources><string name="app_name">כשר סמארט</string><string name="accessibility_description">שירות הגנה החוסם אפליקציות לא מאושרות.</string><string name="device_admin_description">מונע הסרה לא מורשית.</string></resources>'
+          f["app/src/main/res/values/themes.xml"] = '<resources><style name="Theme.KosherGuard" parent="Theme.Material3.DayNight.NoActionBar"><item name="colorPrimary">#1B5E20</item></style></resources>'
+          f["app/src/main/res/xml/device_admin_policies.xml"] = '<device-admin><uses-policies><limit-password /><force-lock /></uses-policies></device-admin>'
+          f["app/src/main/res/xml/accessibility_service_config.xml"] = '<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged" android:accessibilityFeedbackType="feedbackGeneric" android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows" android:canRetrieveWindowContent="true" android:description="@string/accessibility_description" android:notificationTimeout="100" />'
+          f["app/src/main/res/drawable/ic_shield.xml"] = '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#1B5E20" android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5l-9,-4z" /></vector>'
+          f["app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"] = '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@android:color/white" /><foreground android:drawable="@drawable/ic_shield" /></adaptive-icon>'
+          f["app/src/main/res/layout/activity_launcher.xml"] = '''<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#F5F7F5" android:padding="16dp" android:layoutDirection="rtl">
+              <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingBottom="12dp">
+                  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                      <TextView android:id="@+id/tvTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="כשר סמארט - פעיל" android:textSize="22sp" android:textStyle="bold" android:textColor="#1B5E20" />
+                      <TextView android:id="@+id/tvStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#455A64" />
+                  </LinearLayout>
+                  <Button android:id="@+id/btnSettings" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="הגדרות (PIN)" />
+              </LinearLayout>
+              <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvApps" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+          </LinearLayout>'''
+          f["app/src/main/res/layout/item_app.xml"] = '''<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:padding="12dp" android:layout_margin="6dp" android:background="@android:color/white" android:elevation="2dp">
+              <ImageView android:id="@+id/ivAppIcon" android:layout_width="48dp" android:layout_height="48dp" />
+              <TextView android:id="@+id/tvAppName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textSize="13sp" android:textColor="#212121" android:maxLines="2" android:gravity="center" />
+          </LinearLayout>'''
+          f["app/src/main/res/layout/activity_setup.xml"] = '''<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#F5F7F5" android:layoutDirection="rtl">
+              <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+                  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="הגדרות כשר סמארט" android:textSize="22sp" android:textStyle="bold" android:textColor="#1B5E20" android:paddingBottom="12dp" />
+                  <Switch android:id="@+id/swProtectionActive" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="הפעל חסימת אפליקציות והגדרות" android:paddingVertical="10dp" />
+                  <Switch android:id="@+id/swVpnBlock" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="חסום אינטרנט (VPN מקומי)" android:paddingVertical="10dp" />
+                  <Button android:id="@+id/btnDeviceAdmin" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="1. הפעל Device Administrator" />
+                  <Button android:id="@+id/btnAccessibility" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="2. הפעל שירות נגישות" />
+                  <Button android:id="@+id/btnDefaultLauncher" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="3. הגדר כמסך בית ברירת מחדל" />
+                  <Button android:id="@+id/btnChangePin" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="שנה קוד PIN (ברירת מחדל: 1234)" />
+                  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="אפליקציות מאושרות:" android:textStyle="bold" />
+                  <LinearLayout android:id="@+id/llAppList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="8dp" />
+              </LinearLayout>
+          </ScrollView>'''
+          f["app/src/main/java/com/kosherguard/app/PrefsManager.kt"] = '''package com.kosherguard.app
+          import android.content.Context
+          import java.security.MessageDigest
+          class PrefsManager(context: Context) {
+              private val prefs = context.getSharedPreferences("kosher_guard_prefs", Context.MODE_PRIVATE)
+              companion object {
+                  val DEFAULT_ALLOWED = setOf("com.samsung.android.dialer","com.google.android.dialer","com.android.dialer","com.samsung.android.app.contacts","com.google.android.contacts","com.android.contacts","com.samsung.android.messaging","com.google.android.apps.messaging","com.android.mms","com.sec.android.app.camera","com.android.camera","com.google.android.GoogleCamera","com.sec.android.app.popupcalculator","com.google.android.calculator","com.sec.android.app.clockpackage","com.google.android.deskclock")
+              }
+              fun verifyPin(pin: String): Boolean = (prefs.getString("pin_hash", null) ?: return pin == "1234") == hash(pin)
+              fun setPin(pin: String) = prefs.edit().putString("pin_hash", hash(pin)).apply()
+              fun isLockActive() = prefs.getBoolean("lock_active", true)
+              fun setLockActive(a: Boolean) = prefs.edit().putBoolean("lock_active", a).apply()
+              fun isVpnEnabled() = prefs.getBoolean("vpn_enabled", false)
+              fun setVpnEnabled(e: Boolean) = prefs.edit().putBoolean("vpn_enabled", e).apply()
+              fun getAllowedApps(): Set<String> = prefs.getStringSet("allowed_apps", DEFAULT_ALLOWED) ?: DEFAULT_ALLOWED
+              fun setAllowedApps(p: Set<String>) = prefs.edit().putStringSet("allowed_apps", p).apply()
+              private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+          }'''
+          f["app/src/main/java/com/kosherguard/app/KosherDeviceAdminReceiver.kt"] = '''package com.kosherguard.app
+          import android.app.admin.DeviceAdminReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.widget.Toast
+          class KosherDeviceAdminReceiver : DeviceAdminReceiver() {
+              override fun onEnabled(c: Context, i: Intent) { Toast.makeText(c, "הגנת Device Admin הופעלה", Toast.LENGTH_SHORT).show() }
+              override fun onDisableRequested(c: Context, i: Intent) = "כיבוי הרשאה זו יאפשר הסרת האפליקציה."
+          }'''
+          f["app/src/main/java/com/kosherguard/app/KosherAccessibilityService.kt"] = '''package com.kosherguard.app
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Intent
+          import android.view.accessibility.AccessibilityEvent
+          class KosherAccessibilityService : AccessibilityService() {
+              private lateinit var prefs: PrefsManager
+              private val sys = setOf("com.kosherguard.app","com.android.systemui","com.samsung.android.honeyboard","com.google.android.inputmethod.latin")
+              override fun onServiceConnected() { super.onServiceConnected(); prefs = PrefsManager(this) }
+              override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+                  if (e == null || !::prefs.isInitialized || !prefs.isLockActive()) return
+                  val pkg = e.packageName?.toString() ?: return
+                  if (pkg in sys) return
+                  if (pkg !in prefs.getAllowedApps() || pkg == "com.android.settings" || pkg == "com.google.android.packageinstaller" || pkg == "com.android.vending") {
+                      performGlobalAction(GLOBAL_ACTION_HOME)
+                      startActivity(Intent(this, KosherLauncherActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP) })
+                  }
+              }
+              override fun onInterrupt() {}
+          }'''
+          f["app/src/main/java/com/kosherguard/app/KosherVpnService.kt"] = '''package com.kosherguard.app
+          import android.app.*
+          import android.content.Intent
+          import android.net.VpnService
+          import android.os.*
+          import androidx.core.app.NotificationCompat
+          class KosherVpnService : VpnService() {
+              private var vpn: ParcelFileDescriptor? = null
+              companion object { const val ACTION_START = "START"; const val ACTION_STOP = "STOP" }
+              override fun onStartCommand(i: Intent?, fl: Int, id: Int): Int {
+                  if (i?.action == ACTION_STOP) { vpn?.close(); vpn = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
+                  if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("vpn", "VPN", NotificationManager.IMPORTANCE_LOW))
+                  startForeground(101, NotificationCompat.Builder(this, "vpn").setContentTitle("כשר סמארט - אינטרנט חסום").setSmallIcon(R.drawable.ic_shield).setOngoing(true).build())
+                  if (vpn == null) vpn = Builder().setSession("KosherSmart").addAddress("10.0.0.2", 32).addRoute("0.0.0.0", 0).addDnsServer("10.0.0.1").establish()
+                  return START_STICKY
+              }
+              override fun onDestroy() { vpn?.close(); super.onDestroy() }
+          }'''
+          f["app/src/main/java/com/kosherguard/app/BootReceiver.kt"] = '''package com.kosherguard.app
+          import android.content.*
+          import androidx.core.content.ContextCompat
+          class BootReceiver : BroadcastReceiver() {
+              override fun onReceive(c: Context, i: Intent) {
+                  if (i.action == Intent.ACTION_BOOT_COMPLETED && PrefsManager(c).isVpnEnabled())
+                      ContextCompat.startForegroundService(c, Intent(c, KosherVpnService::class.java).apply { action = KosherVpnService.ACTION_START })
+              }
+          }'''
+          f["app/src/main/java/com/kosherguard/app/KosherLauncherActivity.kt"] = '''package com.kosherguard.app
+          import android.app.AlertDialog
+          import android.app.admin.DevicePolicyManager
+          import android.content.*
+          import android.content.pm.PackageManager
+          import android.graphics.drawable.Drawable
+          import android.os.Bundle
+          import android.text.InputType
+          import android.view.*
+          import android.widget.*
+          import androidx.activity.OnBackPressedCallback
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.recyclerview.widget.*
+          data class AppItem(val name: String, val pkg: String, val icon: Drawable)
+          class KosherLauncherActivity : AppCompatActivity() {
+              private lateinit var prefs: PrefsManager
+              private lateinit var rv: RecyclerView
+              private lateinit var tv: TextView
+              override fun onCreate(b: Bundle?) {
+                  super.onCreate(b); setContentView(R.layout.activity_launcher); prefs = PrefsManager(this)
+                  rv = findViewById(R.id.rvApps); tv = findViewById(R.id.tvStatus); rv.layoutManager = GridLayoutManager(this, 3)
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() {} })
+                  findViewById<Button>(R.id.btnSettings).setOnClickListener {
+                      val ed = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; hint = "קוד PIN (1234)" }
+                      AlertDialog.Builder(this).setTitle("הגדרות").setView(ed).setPositiveButton("אישור") { _, _ ->
+                          if (prefs.verifyPin(ed.text.toString())) startActivity(Intent(this, SetupActivity::class.java))
+                          else Toast.makeText(this, "קוד שגוי", Toast.LENGTH_SHORT).show()
+                      }.setNegativeButton("ביטול", null).show()
+                  }
+              }
+              override fun onResume() {
+                  super.onResume()
+                  val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                  val adm = dpm.isAdminActive(ComponentName(this, KosherDeviceAdminReceiver::class.java))
+                  tv.text = (if (prefs.isVpnEnabled()) "אינטרנט חסום" else "אינטרנט פתוח") + " • " + (if (adm) "הגנת הסרה פעילה" else "ללא הגנת הסרה")
+                  val allowed = prefs.getAllowedApps()
+                  val items = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL)
+                      .filter { it.activityInfo.packageName in allowed }.distinctBy { it.activityInfo.packageName }
+                      .map { AppItem(it.loadLabel(packageManager).toString(), it.activityInfo.packageName, it.loadIcon(packageManager)) }.sortedBy { it.name }
+                  rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                      override fun onCreateViewHolder(p: ViewGroup, t: Int) = object : RecyclerView.ViewHolder(LayoutInflater.from(p.context).inflate(R.layout.item_app, p, false)) {}
+                      override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
+                          h.itemView.findViewById<TextView>(R.id.tvAppName).text = items[pos].name
+                          h.itemView.findViewById<ImageView>(R.id.ivAppIcon).setImageDrawable(items[pos].icon)
+                          h.itemView.setOnClickListener { packageManager.getLaunchIntentForPackage(items[pos].pkg)?.let { startActivity(it) } }
+                      }
+                      override fun getItemCount() = items.size
+                  }
+              }
+          }'''
+          f["app/src/main/java/com/kosherguard/app/SetupActivity.kt"] = '''package com.kosherguard.app
+          import android.app.AlertDialog
+          import android.app.admin.DevicePolicyManager
+          import android.content.*
+          import android.content.pm.PackageManager
+          import android.net.VpnService
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.text.InputType
+          import android.widget.*
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+          class SetupActivity : AppCompatActivity() {
+              private lateinit var prefs: PrefsManager
+              private val vpnL = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (it.resultCode == RESULT_OK) startVpn() }
+              override fun onCreate(b: Bundle?) {
+                  super.onCreate(b); setContentView(R.layout.activity_setup); prefs = PrefsManager(this)
+                  val swP = findViewById<Switch>(R.id.swProtectionActive); val swV = findViewById<Switch>(R.id.swVpnBlock)
+                  swP.isChecked = prefs.isLockActive(); swV.isChecked = prefs.isVpnEnabled()
+                  swP.setOnCheckedChangeListener { _, c -> prefs.setLockActive(c) }
+                  swV.setOnCheckedChangeListener { _, c ->
+                      prefs.setVpnEnabled(c)
+                      if (c) VpnService.prepare(this)?.let { vpnL.launch(it) } ?: startVpn()
+                      else startService(Intent(this, KosherVpnService::class.java).apply { action = KosherVpnService.ACTION_STOP })
+                  }
+                  findViewById<Button>(R.id.btnDeviceAdmin).setOnClickListener {
+                      startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this, KosherDeviceAdminReceiver::class.java)))
+                  }
+                  findViewById<Button>(R.id.btnAccessibility).setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                  findViewById<Button>(R.id.btnDefaultLauncher).setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                  findViewById<Button>(R.id.btnChangePin).setOnClickListener {
+                      val ed = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
+                      AlertDialog.Builder(this).setTitle("PIN חדש").setView(ed).setPositiveButton("שמור") { _, _ -> if (ed.text.length >= 4) prefs.setPin(ed.text.toString()) }.setNegativeButton("ביטול", null).show()
+                  }
+                  val ll = findViewById<LinearLayout>(R.id.llAppList); val allowed = prefs.getAllowedApps().toMutableSet()
+                  packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL)
+                      .distinctBy { it.activityInfo.packageName }.filter { it.activityInfo.packageName != packageName }
+                      .sortedBy { it.loadLabel(packageManager).toString() }.forEach { info ->
+                          val pkg = info.activityInfo.packageName
+                          ll.addView(CheckBox(this).apply { text = "${info.loadLabel(packageManager)}"; isChecked = pkg in allowed; setOnCheckedChangeListener { _, c -> if (c) allowed.add(pkg) else allowed.remove(pkg); prefs.setAllowedApps(allowed) } })
+                      }
+              }
+              private fun startVpn() = ContextCompat.startForegroundService(this, Intent(this, KosherVpnService::class.java).apply { action = KosherVpnService.ACTION_START })
+          }'''
+          for p, txt in f.items():
+              fp = Path(p); fp.parent.mkdir(parents=True, exist_ok=True); fp.write_text(txt, encoding="utf-8")
+          EOF
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KosherSmart-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
